@@ -96,7 +96,15 @@ reliable. Investigate if it recurs.
 
 ## Open
 
-1. Qualify the DBA-39 candidate, run `build-qualified-release.sh`, and run JamFree regression on it.
+1. Done 2026-11-28: `qualify-candidate.sh dba-39` passed (full suite, downstream compatibility,
+   qualification replay under DBA-39 including the v17 case). `qualified_candidate_sha256:
+   777651fcd59731c2334d28e32b4e951ecaa1fb9d93f0d1cc60609c55041255f4`. The first attempt failed
+   because the new replay case rejected the DBA-28 guard run; fixed in c080445. Qualified release
+   `codeos-a6aa4c73a7cd97e0`, and both binaries verify. JamFree regression: the pinned snapshot
+   replays match their goldens. Live JamFree (DBA-36) `status` with the new release exits 0, all
+   four active features are VALID and COMPLETE, and its tree is unchanged. Its STALE platform
+   assurance and project-quality domains come from JamFree-side `codeos_yaml` and execution-identity
+   changes, not from this release.
 2. Human acceptance of the protected invariant: no obligation is reported VERIFIED on false, stale or
    legacy evidence, and no draft Contract blocks another feature.
 3. Human approval to issue DBA-39 and decide whether it replaces DBA-38 as the new-project default.
