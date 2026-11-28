@@ -172,7 +172,7 @@ impl Subject {
                 impact_accounting_complete = gui_impact.is_some()
                     && backend_impact.is_some()
                     && persistence_impact.is_some();
-                gui = lower.contains("gui-visible outcome") || gui_impact == Some(true);
+                gui = gui_applies(&lower, gui_impact);
                 backend = backend_impact == Some(true);
                 persistence = persistence_impact == Some(true);
                 let inherits = project.feature_workflow_version()? >= 11;
@@ -342,6 +342,13 @@ pub fn evaluate(project: &Project, subject: &Subject) -> Result<Vec<CheckpointRe
 }
 
 /// One explicit Feature Impact Accounting row: changed, unchanged, or absent/invalid.
+/// Whether a Contract has a GUI-visible outcome. An explicit GUI Impact row decides. The phrase
+/// "gui-visible outcome" counts only in a legacy Contract that has no GUI row: the Contract
+/// template's own wording "no GUI-visible outcome" must never make a feature a GUI feature.
+fn gui_applies(lower_text: &str, gui_impact: Option<bool>) -> bool {
+    gui_impact.unwrap_or_else(|| lower_text.contains("gui-visible outcome"))
+}
+
 fn impact_row(lower_text: &str, tier_keyword: &str) -> Option<bool> {
     lower_text.lines().find_map(|line| {
         let l = line.trim();
@@ -5524,6 +5531,23 @@ mod journey_tests {
         assert_eq!(impact_row(&table, "persistence"), Some(false));
         assert_eq!(impact_row(&table, "backend"), Some(true));
         assert_eq!(impact_row(&table, "gui"), None);
+    }
+
+    #[test]
+    fn gui_applicability_follows_the_impact_row_over_the_phrase() {
+        let contract = |gui_row: &str| {
+            format!("| Backend (Rust) | changed | cli |\n{gui_row}\n**Browser** — not applicable: no GUI-visible outcome\n")
+                .to_lowercase()
+        };
+        let unchanged = contract("| GUI (Svelte) | unchanged | none |");
+        assert!(!gui_applies(&unchanged, impact_row(&unchanged, "gui")));
+        let changed = contract("| GUI (Svelte) | changed | page |");
+        assert!(gui_applies(&changed, impact_row(&changed, "gui")));
+        assert!(gui_applies("| gui (svelte) | changed | page |", Some(true)));
+        // A legacy Contract without a GUI row keeps the phrase as its only signal.
+        let legacy = "the contract has a gui-visible outcome";
+        assert!(gui_applies(legacy, impact_row(legacy, "gui")));
+        assert!(!gui_applies("a command-line report", None));
     }
 
     #[test]
