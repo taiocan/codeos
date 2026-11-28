@@ -85,3 +85,98 @@ fn a_test_runner_configuration_change_reuses_scoped_production_evidence() {
         .unwrap();
     assert_eq!(item["action"], "reuse", "{item}");
 }
+
+/// OBLIGATIONS: who owns, and who is blocked at F9 by, an obligation two Contracts cover, observed
+/// through the CLI and the F9 requirement's own query under the configuration being qualified
+/// (default DBA-38). From Feature Workflow v17 a draft duplicate is reported to the draft and never
+/// blocks the approved owner, and approved duplicates block each covering feature. Under v16 as
+/// issued a duplicate leaves no owner and blocks no feature: the known false-approval risk.
+#[test]
+fn duplicate_obligation_coverage_follows_the_selected_feature_workflow() {
+    use codeos_workflow::obligations::unverified_owned;
+    use std::fs;
+
+    let configuration =
+        std::env::var("CODEOS_QUALIFICATION_CONFIGURATION").unwrap_or_else(|_| "DBA-38".into());
+    let fx = Fixture::under(&configuration, "    provider: [backend]\n");
+    let version = fx.project().feature_workflow_version().unwrap();
+    assert!(
+        version >= 16,
+        "{configuration} predates Charter obligations"
+    );
+    fx.spec("F-0001", ADVANCE, ROUTE);
+    for later in ["F-0002", "F-0003"] {
+        fx.spec(
+            later,
+            &ADVANCE.replace("previous_frontier: entry", "previous_frontier: pending"),
+            ROUTE,
+        );
+    }
+    let project = fx.project();
+    let charter = fs::read_to_string(project.charter()).unwrap();
+    fs::write(
+        project.charter(),
+        format!("{charter}\n\n| ID | Requirement |\n|---|---|\n| R-1 | Inspect the result |\n| R-2 | Export the result |\n"),
+    )
+    .unwrap();
+    let contract = |feature: &str, scenario: &str, approved: bool| {
+        let path = project.contract(feature);
+        let mut text = fs::read_to_string(&path).unwrap();
+        if !approved {
+            text = text.replace("status: APPROVED", "status: DRAFT");
+        }
+        fs::write(path, format!("{text}\n\n{scenario}\n")).unwrap();
+    };
+    contract("F-0001", "### Inspect [S-1]\n\ncovers: R-1", true);
+    contract("F-0002", "### Inspect again [S-1]\n\ncovers: R-1", false);
+    contract("F-0003", "### Export [S-1]\n\ncovers: R-2", true);
+
+    let cli = |args: &[&str]| {
+        let output = Command::new(env!("CARGO_BIN_EXE_codeos-workflow"))
+            .args(["--project", fx.root.to_str().unwrap()])
+            .args(args)
+            .output()
+            .unwrap();
+        String::from_utf8(output.stdout).unwrap()
+    };
+    let r1_owner = || {
+        let report: serde_json::Value =
+            serde_json::from_str(&cli(&["obligations", "--json"])).unwrap();
+        report["obligations"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|r| r["id"] == "R-1")
+            .unwrap()["owner"]
+            .as_str()
+            .map(str::to_owned)
+    };
+    let blocked = |feature: &str| unverified_owned(&project, feature).unwrap();
+
+    if version >= 17 {
+        // A draft duplicate: the approved owner keeps R-1, and only the draft is told to resolve it.
+        assert_eq!(r1_owner().as_deref(), Some("F-0001"));
+        assert!(cli(&["obligations"]).contains("F-0002's draft Contract covers R-1"));
+        assert!(cli(&["preflight", "--subject", "F-0002"])
+            .contains("BLOCKED(DEFECT) obligation-coverage: covered by more than one Contract: R-1 (also F-0001)"));
+        assert!(cli(&["preflight", "--subject", "F-0001"]).contains("PASS obligation-coverage"));
+        assert_eq!(blocked("F-0001"), ["R-1"]);
+        assert!(blocked("F-0002").is_empty());
+
+        // Approved duplicates: no owner, and both covering features are blocked; F-0003 is not.
+        let path = project.contract("F-0002");
+        let text = fs::read_to_string(&path).unwrap();
+        fs::write(&path, text.replace("status: DRAFT", "status: APPROVED")).unwrap();
+        assert_eq!(r1_owner(), None);
+        assert_eq!(blocked("F-0001"), ["R-1"]);
+        assert_eq!(blocked("F-0002"), ["R-1"]);
+        assert_eq!(blocked("F-0003"), ["R-2"]);
+    } else {
+        // v16 as issued: the draft's duplicate removes the owner and blocks no feature.
+        assert_eq!(r1_owner(), None);
+        assert!(!cli(&["preflight", "--subject", "F-0002"]).contains("obligation-coverage"));
+        assert!(blocked("F-0001").is_empty());
+        assert!(blocked("F-0002").is_empty());
+        assert_eq!(blocked("F-0003"), ["R-2"]);
+    }
+}

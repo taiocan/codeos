@@ -77,6 +77,23 @@ for the feature being checked, and a missing record no longer computes bindings.
 Observation Mode line under workflow governance v3 or later, as candidate and revalidation already
 did.
 
+Known risk for projects on DBA-38 (v16 as issued): a second Contract that `covers:` an obligation,
+even a draft, leaves it without an owner, and no feature is blocked at F9 by it. A feature can then
+be accepted without that obligation VERIFIED. The issued behavior is kept and pinned by
+`duplicate_obligation_coverage_follows_the_selected_feature_workflow`. A DBA-38 project should keep
+each obligation covered by one Contract until it moves to DBA-39.
+
+End-to-end evidence: that replay test runs the CLI (`obligations`, `preflight`) and the F9
+requirement's own query (`unverified_owned`) under the resolved configuration. Local runs use DBA-38.
+`qualify-candidate.sh` runs it under the materialized candidate, which is the only supported way to
+exercise v17 on a project before issuance. It does not drive a feature through F1–F9.
+
+Intermittent failure, 2026-11-28: one `run.sh` run failed
+`checker::journey_tests::integrated_baseline_uses_declared_project_native_command_without_docker`
+with `Text file busy (os error 26)` when it executed a script it had just written. It passed in three
+isolated reruns and the next full run. This is unrelated to OBLIGATIONS, but it is not shown
+reliable. Investigate if it recurs.
+
 ## Open
 
 1. Qualify the DBA-39 candidate, run `build-qualified-release.sh`, and run JamFree regression on it.
