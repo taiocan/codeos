@@ -60,10 +60,30 @@ Design choices to keep in view:
   atomized, R-8.4, R-8.6, R-8.7 and C-27.2 have no owner, M-1 cannot pass ALLOCATED, and nothing
   reaches VERIFIED. The replay's `covers:` lines were written from the review, not by EvidenceAtlas.
 
+## DBA-39 candidate (2026-11-28)
+
+DBA-38 was issued as the new-project default on 2026-11-26 (7da482e). Review then found that
+Feature Workflow v16 lets a duplicate `covers:` remove an obligation's owner, so no feature's F9 is
+blocked by it, and that a future draft could break an earlier feature's F9 check.
+
+Human decisions 2026-11-28: issued v16 stays as issued, and the correction is Feature Workflow v17,
+DBA-39 candidate (`maintenance/candidates/dba-39.yaml`). Only approved Contracts decide ownership
+and F9 blocking. A draft duplicate is a finding reported to the draft by preflight, never blocking
+the approved owner. Approved duplicates block every covering feature. Historical records stay
+immutable.
+
+Repairs that apply to v16 as issued: obligation evidence is read only for approved Contracts and only
+for the feature being checked, and a missing record no longer computes bindings. Preflight checks the
+Observation Mode line under workflow governance v3 or later, as candidate and revalidation already
+did.
+
 ## Open
 
-1. Qualify the DBA-38 candidate, run `build-qualified-release.sh`, and run JamFree regression on it.
+1. Qualify the DBA-39 candidate, run `build-qualified-release.sh`, and run JamFree regression on it.
 2. Human acceptance of the protected invariant: no obligation is reported VERIFIED on false, stale or
-   legacy evidence.
-3. Human approval to issue DBA-38 and decide whether it becomes the new-project default.
+   legacy evidence, and no draft Contract blocks another feature.
+3. Human approval to issue DBA-39 and decide whether it replaces DBA-38 as the new-project default.
 4. EvidenceAtlas adoption: atomize its Charter and declare `covers:` in its Contracts.
+
+Whether the DBA-38 JamFree regression and invariant acceptance happened before its issuance is not
+recorded here.

@@ -60,6 +60,7 @@ pub fn run(project: &Project, feature: &str) -> Vec<Finding> {
                     .map(|target| format!("journey target '{target}'")),
             ));
             findings.push(qualification(project, &subject));
+            findings.extend(obligation_coverage(project, feature));
         }
         Err(error) => findings.push(Finding {
             check: "subject",
@@ -97,7 +98,31 @@ fn specification(project: &Project, feature: &str) -> Result<String> {
             Some(_) => {}
         }
     }
+    if project.workflow_governance_version()? >= 3 {
+        crate::candidate::observation_mode(project, feature)?;
+    }
     Ok("intent, contract and event schema parse and agree on their semantic revision".into())
+}
+
+/// Feature Workflow v17: the Contract covers no obligation another Contract covers, so approving
+/// it cannot create a second owner and block both features at F9. Absent before v17.
+fn obligation_coverage(project: &Project, feature: &str) -> Option<Finding> {
+    if matches!(project.feature_workflow_version(), Ok(version) if version < 17) {
+        return None;
+    }
+    Some(computed(
+        "obligation-coverage",
+        crate::obligations::coverage_conflicts(project, feature).and_then(|conflicts| {
+            if conflicts.is_empty() {
+                Ok("no other Contract covers an obligation this Contract covers".into())
+            } else {
+                anyhow::bail!(
+                    "covered by more than one Contract: {}; exactly one feature may cover each obligation",
+                    conflicts.join(", ")
+                )
+            }
+        }),
+    ))
 }
 
 /// The feature's latest acceptance qualification record, the authoritative state of its Charter

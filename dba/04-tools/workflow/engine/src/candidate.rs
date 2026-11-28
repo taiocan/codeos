@@ -709,7 +709,10 @@ pub(crate) fn observation_mode(project: &Project, feature: &str) -> Result<&'sta
     {
         Ok("external-observation")
     } else {
-        anyhow::bail!("Event Schema must declare exactly one supported Observation Mode")
+        anyhow::bail!(
+            "{} must declare an Observation Mode on its own line: **Mode:** `events` or **Mode:** `external-observation`",
+            project.event_schema(feature).display()
+        )
     }
 }
 fn yaml_string(text: &str, key: &str) -> Option<String> {

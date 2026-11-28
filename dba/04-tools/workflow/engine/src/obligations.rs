@@ -1,4 +1,4 @@
-//! Charter obligations (Doctrine v11, Feature Workflow v16): derive each obligation's accountable
+//! Charter obligations (Doctrine v11, Feature Workflow v16 and v17): derive each obligation's accountable
 //! owner, mandatory checks and state from the Charter, Contracts and existing verification records.
 //! Nothing here is stored; the report is a derived view.
 
@@ -81,6 +81,8 @@ pub struct Inputs {
     pub charter_approved: bool,
     pub features: BTreeMap<String, FeatureInput>,
     pub qualification: Option<QualificationEvidence>,
+    /// Feature Workflow v17: only approved Contracts decide ownership and F9 blocking.
+    pub approved_ownership: bool,
 }
 
 #[derive(Debug, Clone, Serialize, PartialEq)]
@@ -474,8 +476,31 @@ fn leaf_row(
             .unwrap_or_default(),
         notes: Vec::new(),
     };
-    let covering = owners.get(id);
-    match covering.map(|m| m.len()).unwrap_or(0) {
+    // v17: ownership comes from approved Contracts. Draft coverage counts only while no approved
+    // Contract covers the obligation; otherwise it is a finding to resolve before approval.
+    let covering = owners.get(id).map(|all| {
+        if !inputs.approved_ownership {
+            return all.clone();
+        }
+        let approved: BTreeMap<&str, Vec<&str>> = all
+            .iter()
+            .filter(|(feature, _)| inputs.features[**feature].contract_approved)
+            .map(|(feature, scenarios)| (*feature, scenarios.clone()))
+            .collect();
+        if approved.is_empty() {
+            return all.clone();
+        }
+        let owners: Vec<&str> = approved.keys().copied().collect();
+        for draft in all.keys().filter(|f| !approved.contains_key(**f)) {
+            row.notes.push(format!("also covered by {draft}'s draft Contract"));
+            findings.push(format!(
+                "{draft}'s draft Contract covers {id}, already covered by approved {}; resolve before approval",
+                owners.join(", ")
+            ));
+        }
+        approved
+    });
+    match covering.as_ref().map(|m| m.len()).unwrap_or(0) {
         0 if id.starts_with("C-") && parent_of(id).is_none() => {
             row.owner = Some("project qualification".into());
             row.checks = vec![format!("qualification {id}")];
@@ -509,7 +534,7 @@ fn leaf_row(
             findings.push(format!("{id} has no accountable verification owner"));
         }
         1 => {
-            let (feature, scenarios) = covering.unwrap().iter().next().unwrap();
+            let (feature, scenarios) = covering.as_ref().unwrap().iter().next().unwrap();
             let input = &inputs.features[*feature];
             row.owner = Some(feature.to_string());
             row.checks = scenarios.iter().map(|s| format!("{feature} {s}")).collect();
@@ -543,7 +568,7 @@ fn leaf_row(
             }
         }
         _ => {
-            let names: Vec<&str> = covering.unwrap().keys().copied().collect();
+            let names: Vec<&str> = covering.as_ref().unwrap().keys().copied().collect();
             row.notes.push(format!("covered by {}", names.join(", ")));
             findings.push(format!(
                 "{id} is covered by more than one feature ({}); exactly one owner is allowed",
@@ -680,9 +705,11 @@ fn feature_evidence(project: &Project, feature: &str) -> Result<Option<FeatureEv
         if !(TEST_VERIFICATIONS.contains(&verification) || verification == "product_journey") {
             continue;
         }
+        let Some(record) = store.latest("feature", feature, checkpoint, verification)? else {
+            return Ok(None);
+        };
         let want = crate::checker::record_bindings(project, &subject, checkpoint, verification)?;
-        let have = store.latest("feature", feature, checkpoint, verification)?;
-        let state = crate::verification::evaluate(have, &want);
+        let state = crate::verification::evaluate(Some(record), &want);
         let evidence = match &state {
             RecordState::Current(record) if TEST_VERIFICATIONS.contains(&verification) => record
                 .details
@@ -805,6 +832,10 @@ pub fn qualification_from_record(
 
 /// Gather the inputs for a project from its Charter, Contracts and records.
 pub fn inputs(project: &Project) -> Result<Inputs> {
+    load_inputs(project, None)
+}
+
+fn load_inputs(project: &Project, evidence_for: Option<&str>) -> Result<Inputs> {
     let charter_path = project.charter();
     let obligations = parse_charter(&std::fs::read_to_string(&charter_path)?)?;
     let mut features = BTreeMap::new();
@@ -813,7 +844,10 @@ pub fn inputs(project: &Project) -> Result<Inputs> {
         let scenarios = parse_contract(&std::fs::read_to_string(&path)?)
             .with_context(|| format!("parse {}", path.display()))?;
         let contract_approved = crate::evidence::spec_artifact_approved(&path)?;
-        let evidence = if scenarios.iter().any(|s| !s.covers.is_empty()) {
+        let evidence = if contract_approved
+            && evidence_for.is_none_or(|id| id == feature)
+            && scenarios.iter().any(|s| !s.covers.is_empty())
+        {
             feature_evidence(project, &feature)?
         } else {
             None
@@ -831,7 +865,12 @@ pub fn inputs(project: &Project) -> Result<Inputs> {
         obligations,
         charter_approved: crate::evidence::approval_recorded(&charter_path)?,
         features,
-        qualification: qualification_evidence(project)?,
+        qualification: if evidence_for.is_none() {
+            qualification_evidence(project)?
+        } else {
+            None
+        },
+        approved_ownership: project.feature_workflow_version()? >= 17,
     })
 }
 
@@ -839,14 +878,90 @@ pub fn report(project: &Project) -> Result<Report> {
     Ok(evaluate(&inputs(project)?))
 }
 
-/// The obligations `feature` owns that are not VERIFIED: what blocks its F9 under v16.
+/// What blocks `feature`'s F9: the obligations it owns that are not VERIFIED (v16), and under v17
+/// also those its approved Contract covers together with another approved Contract, so that no
+/// single owner exists yet. A draft Contract never blocks another feature.
 pub fn unverified_owned(project: &Project, feature: &str) -> Result<Vec<String>> {
-    Ok(report(project)?
+    Ok(f9_blockers(&load_inputs(project, Some(feature))?, feature))
+}
+
+pub fn f9_blockers(inputs: &Inputs, feature: &str) -> Vec<String> {
+    let covering_ids = |input: &FeatureInput| {
+        input
+            .scenarios
+            .iter()
+            .flat_map(|scenario| scenario.covers.iter().cloned())
+            .collect::<BTreeSet<_>>()
+    };
+    let approved_covers = |id: &str| {
+        inputs
+            .features
+            .get(id)
+            .filter(|input| inputs.approved_ownership && input.contract_approved)
+            .map(covering_ids)
+            .unwrap_or_default()
+    };
+    let own = approved_covers(feature);
+    let competing: BTreeSet<String> = inputs
+        .features
+        .keys()
+        .filter(|id| id.as_str() != feature)
+        .flat_map(|id| approved_covers(id))
+        .collect();
+    evaluate(inputs)
         .obligations
         .into_iter()
-        .filter(|r| r.owner.as_deref() == Some(feature) && r.state != State::Verified)
+        .filter(|r| {
+            r.state != State::Verified
+                && (r.owner.as_deref() == Some(feature)
+                    || (r.owner.is_none() && own.contains(&r.id) && competing.contains(&r.id)))
+        })
         .map(|r| r.id)
-        .collect())
+        .collect()
+}
+
+/// The obligations `feature`'s Contract covers that another Contract also covers, where resolving
+/// it falls to `feature`: the other Contract is approved, or both are drafts. An approved Contract
+/// is never answerable for a later draft's duplicate. Preflight reports these before approval.
+pub fn coverage_conflicts(project: &Project, feature: &str) -> Result<Vec<String>> {
+    let mut covers = Coverage::new();
+    for id in project.feature_ids()? {
+        let path = project.contract(&id);
+        let scenarios = parse_contract(&std::fs::read_to_string(&path)?)
+            .with_context(|| format!("parse {}", path.display()))?;
+        let approved = crate::evidence::spec_artifact_approved(&path)?;
+        covers.insert(
+            id,
+            (
+                approved,
+                scenarios.into_iter().flat_map(|s| s.covers).collect(),
+            ),
+        );
+    }
+    Ok(conflicts(&covers, feature))
+}
+
+/// Each feature's Contract approval and covered obligations.
+type Coverage = BTreeMap<String, (bool, BTreeSet<String>)>;
+
+fn conflicts(covers: &Coverage, feature: &str) -> Vec<String> {
+    let Some((own_approved, own)) = covers.get(feature) else {
+        return Vec::new();
+    };
+    own.iter()
+        .filter_map(|obligation| {
+            let others: Vec<&str> = covers
+                .iter()
+                .filter(|(id, (approved, ids))| {
+                    id.as_str() != feature
+                        && ids.contains(obligation)
+                        && (*approved || !own_approved)
+                })
+                .map(|(id, _)| id.as_str())
+                .collect();
+            (!others.is_empty()).then(|| format!("{obligation} (also {})", others.join(", ")))
+        })
+        .collect()
 }
 
 #[cfg(test)]
@@ -1166,6 +1281,97 @@ mod tests {
         assert!(joined.contains("more than one feature"));
         assert!(joined.contains("unknown or retired obligation R-77"));
         assert!(joined.contains("R-8, which has clauses"));
+    }
+
+    fn draft(scenarios: Vec<Scenario>) -> FeatureInput {
+        FeatureInput {
+            contract_approved: false,
+            scenarios,
+            evidence: None,
+        }
+    }
+
+    #[test]
+    fn v17_a_draft_duplicate_never_displaces_the_approved_owner() {
+        let mut inputs = with_feature(
+            base(),
+            vec![scenario("S-1", &["R-8.1"])],
+            vec![case("t::f0004s1", "passed")],
+        );
+        inputs
+            .features
+            .insert("F-0005".into(), draft(vec![scenario("S-1", &["R-8.1"])]));
+        // v16 as issued: the draft's coverage removes the owner.
+        assert_eq!(state(&evaluate(&inputs), "R-8.1"), State::Unassessed);
+
+        inputs.approved_ownership = true;
+        let report = evaluate(&inputs);
+        let row = report.obligations.iter().find(|r| r.id == "R-8.1").unwrap();
+        assert_eq!(row.owner.as_deref(), Some("F-0004"));
+        assert_eq!(row.state, State::Verified);
+        assert!(report
+            .findings
+            .iter()
+            .any(|f| f.contains("F-0005's draft Contract covers R-8.1")));
+        assert!(f9_blockers(&inputs, "F-0004").is_empty());
+        assert!(f9_blockers(&inputs, "F-0005").is_empty());
+
+        // Once both Contracts are approved, neither owns it until ownership is resolved.
+        inputs.features.get_mut("F-0005").unwrap().contract_approved = true;
+        let report = evaluate(&inputs);
+        assert_eq!(state(&report, "R-8.1"), State::Unassessed);
+        assert!(report.findings.join("\n").contains("more than one feature"));
+    }
+
+    #[test]
+    fn v17_approved_duplicates_block_every_covering_feature_and_no_other() {
+        let mut inputs = with_feature(
+            base(),
+            vec![scenario("S-1", &["R-8.1"]), scenario("S-2", &["R-8.2"])],
+            vec![case("t::f0004s1", "passed"), case("t::f0004s2", "passed")],
+        );
+        let approved = |scenarios| FeatureInput {
+            contract_approved: true,
+            ..draft(scenarios)
+        };
+        inputs
+            .features
+            .insert("F-0005".into(), approved(vec![scenario("S-1", &["R-8.1"])]));
+        let mut contributor = approved(vec![]);
+        contributor.scenarios = vec![Scenario {
+            contributes: vec!["R-8.1".into()],
+            ..scenario("S-1", &[])
+        }];
+        inputs.features.insert("F-0006".into(), contributor);
+        inputs
+            .features
+            .insert("F-0007".into(), approved(vec![scenario("S-1", &["R-9"])]));
+
+        // v16 as issued: a duplicate blocks no one.
+        assert!(f9_blockers(&inputs, "F-0004").is_empty());
+        assert!(f9_blockers(&inputs, "F-0005").is_empty());
+
+        inputs.approved_ownership = true;
+        assert_eq!(f9_blockers(&inputs, "F-0004"), ["R-8.1"]);
+        assert_eq!(f9_blockers(&inputs, "F-0005"), ["R-8.1"]);
+        // A contributor and an unrelated feature are blocked only by what they own.
+        assert!(f9_blockers(&inputs, "F-0006").is_empty());
+        assert_eq!(f9_blockers(&inputs, "F-0007"), ["R-9"]);
+    }
+
+    #[test]
+    fn v17_preflight_conflicts_fall_to_the_draft() {
+        let ids = |v: &[&str]| v.iter().map(|s| s.to_string()).collect::<BTreeSet<_>>();
+        let covers: Coverage = [
+            ("F-0001".to_string(), (true, ids(&["R-1"]))),
+            ("F-0002".to_string(), (false, ids(&["R-1"]))),
+            ("F-0003".to_string(), (false, ids(&["R-1"]))),
+            ("F-0004".to_string(), (true, ids(&["R-2"]))),
+        ]
+        .into();
+        assert!(conflicts(&covers, "F-0001").is_empty());
+        assert_eq!(conflicts(&covers, "F-0002"), ["R-1 (also F-0001, F-0003)"]);
+        assert!(conflicts(&covers, "F-0004").is_empty());
     }
 
     #[test]

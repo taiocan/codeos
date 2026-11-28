@@ -43,7 +43,10 @@ approved artifacts, not in a synchronized conventions copy.
 
 ## Observation Mode
 
-**Mode:** `events` | `external-observation`
+**Mode:** `events`
+
+Use exactly one supported value on the mode line. Replace `events` with
+`external-observation` when applicable. Put explanations on a separate line.
 
 For `events`, complete the event sections below. For `external-observation`, state:
 
