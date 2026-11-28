@@ -81,7 +81,8 @@ Known risk for projects on DBA-38 (v16 as issued): a second Contract that `cover
 even a draft, leaves it without an owner, and no feature is blocked at F9 by it. A feature can then
 be accepted without that obligation VERIFIED. The issued behavior is kept and pinned by
 `duplicate_obligation_coverage_follows_the_selected_feature_workflow`. A DBA-38 project should keep
-each obligation covered by one Contract until it moves to DBA-39.
+each obligation covered by one Contract until it moves to DBA-39. Audit 2026-11-28: EvidenceAtlas,
+the only local DBA-38 project, has no obligation covered by more than one Contract.
 
 End-to-end evidence: that replay test runs the CLI (`obligations`, `preflight`) and the F9
 requirement's own query (`unverified_owned`) under the resolved configuration. Local runs use DBA-38.
@@ -105,9 +106,14 @@ reliable. Investigate if it recurs.
    four active features are VALID and COMPLETE, and its tree is unchanged. Its STALE platform
    assurance and project-quality domains come from JamFree-side `codeos_yaml` and execution-identity
    changes, not from this release.
-2. Human acceptance of the protected invariant: no obligation is reported VERIFIED on false, stale or
-   legacy evidence, and no draft Contract blocks another feature.
-3. Human approval to issue DBA-39 and decide whether it replaces DBA-38 as the new-project default.
+2. Done 2026-11-28: the human accepted the protected invariant, on the understanding that tests are
+   evidence, not proof. An exhaustive check (`v17_no_covered_obligation_silently_satisfies_f9`,
+   4096 cases) found no covered obligation that satisfies F9 unless its covering feature owns it
+   VERIFIED.
+3. DBA-39 issued 2026-11-28 (9bc2d7d). DBA-38 stays the new-project default until one real feature
+   acceptance under DBA-39 validates v17 end to end (F1–F9 is not driven by any test). Then the
+   default can be promoted.
+5. Push the local commits after the human reviews the outgoing range.
 4. EvidenceAtlas adoption: atomize its Charter and declare `covers:` in its Contracts.
 
 Whether the DBA-38 JamFree regression and invariant acceptance happened before its issuance is not

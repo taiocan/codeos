@@ -1374,6 +1374,60 @@ mod tests {
         assert!(conflicts(&covers, "F-0004").is_empty());
     }
 
+    /// Safeguard: under v17, for every combination of approval state and coverage across three
+    /// features, an approved feature whose F9 is not blocked by an obligation it covers is that
+    /// obligation's owner and the obligation is VERIFIED. An ownerless obligation never satisfies F9.
+    #[test]
+    fn v17_no_covered_obligation_silently_satisfies_f9() {
+        let features = ["F-0004", "F-0005", "F-0006"];
+        let ids = ["R-8.1", "R-9"];
+        // Per feature: approved?, covers R-8.1?, covers R-9?, its tagged tests pass?
+        for mask in 0u32..(1 << 12) {
+            let bit = |i: u32| mask & (1 << i) != 0;
+            let mut inputs = base();
+            inputs.approved_ownership = true;
+            for (n, feature) in features.iter().enumerate() {
+                let b = n as u32 * 4;
+                let covers: Vec<&str> = [(bit(b + 1), "R-8.1"), (bit(b + 2), "R-9")]
+                    .iter()
+                    .filter(|(on, _)| *on)
+                    .map(|(_, id)| *id)
+                    .collect();
+                let tag = format!("t::{}s1", feature.to_lowercase().replace('-', ""));
+                let status = if bit(b + 3) { "passed" } else { "failed" };
+                inputs.features.insert(
+                    feature.to_string(),
+                    FeatureInput {
+                        contract_approved: bit(b),
+                        scenarios: vec![scenario("S-1", &covers)],
+                        evidence: Some(FeatureEvidence {
+                            cases: vec![case(&tag, status)],
+                            meanings: meanings(&inputs, &ids),
+                        }),
+                    },
+                );
+            }
+            let report = evaluate(&inputs);
+            for feature in features {
+                let input = &inputs.features[feature];
+                if !input.contract_approved {
+                    continue;
+                }
+                let blockers = f9_blockers(&inputs, feature);
+                for id in &input.scenarios[0].covers {
+                    if blockers.contains(id) {
+                        continue;
+                    }
+                    let row = report.obligations.iter().find(|r| &r.id == id).unwrap();
+                    assert!(
+                        row.owner.as_deref() == Some(feature) && row.state == State::Verified,
+                        "mask {mask:012b}: {feature} passes F9 over {id} ({row:?})"
+                    );
+                }
+            }
+        }
+    }
+
     #[test]
     fn parent_takes_weakest_clause_state() {
         let inputs = with_feature(

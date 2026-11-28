@@ -14,7 +14,7 @@ Each initiative's own README or brief is authoritative for its state; this index
 
 | Feature ID | File | Title | Status |
 |---|---|---|---|
-| OBLIGATIONS | `261126-OBLIGATIONS/README.md` | Charter obligations to verified acceptance | DBA-38 issued 2026-11-26; DBA-39 candidate (Feature Workflow v17) awaits qualification, JamFree regression and issuance approval |
+| OBLIGATIONS | `261126-OBLIGATIONS/README.md` | Charter obligations to verified acceptance | DBA-39 (Feature Workflow v17) issued 2026-11-28; default stays DBA-38 until a real feature acceptance validates v17; push pending review |
 
 ## Queued
 
