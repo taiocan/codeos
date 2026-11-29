@@ -1,7 +1,8 @@
 # BLAZE — blaze as an Optional Local Rust Accelerator (pilot)
 
-**OPEN.** Planned 2026-11-28. The human reviewed the pilot plan and approved it with corrections,
-which are included here.
+**CLOSED 2026-11-29: NO.** No current blaze release works on this machine (Linux x86-64, ext4),
+so WO-01 ended before installation, and WO-02..WO-04 did not run. Nothing was installed. Planned
+2026-11-28; the human approved the plan with corrections, which are included here.
 
 This file is planning context only. Git is authoritative. The class is NORMAL, because the pilot
 changes no release process, CI, toolchain lock or governance rule. Boundary: cargo with Rust 1.93.0
@@ -45,14 +46,28 @@ Criterion 5 decides: real development time saved, without making Codeos verifica
 reliable. If any criterion fails, the verdict is NO. Look again only when a new blaze release
 addresses the recorded findings.
 
+## Verdict (2026-11-29)
+
+| Release | Linux x86-64 build | On this machine |
+|---|---|---|
+| `0.20261127.0` (stable) and `0.20261127.1` (canary) | none: v2 is ARM-first ("self-hosted AArch64 backend") | cannot install |
+| `0.20261122.0` (last stable with x86-64) | yes | fresh install never writes the toolchain, so every build fails ([#2465](https://github.com/indexable-inc/blaze/issues/2465), open) |
+| `0.20261105.x` | yes | builds nothing on ext4: needs `FICLONE`, with no copy fallback ([#1781](https://github.com/indexable-inc/blaze/issues/1781), open) |
+| `0.20261030.1` (prerelease, before the v2 rewrite) | yes | the users' workaround; results from it would not describe the blaze that would be adopted |
+
+Criteria 1 and 4 fail before any measurement, so the verdict is NO.
+
+Re-look trigger: a stable release that ships Linux x86-64, installs fresh, and builds on ext4.
+At that point, rerun WO-01 from its notes.
+
 ## Work orders
 
 | WO | Goal | Status |
 |---|---|---|
-| [WO-01](WO-01-setup-and-supply-chain.md) | Install a pinned, verified blaze in isolation; confirm network behavior | Open |
-| [WO-02](WO-02-behavioral-equivalence.md) | Tests and CLI behavior match cargo exactly | Open |
-| [WO-03](WO-03-speed-and-resources.md) | Measured speed and resource cost on real recompilation | Open |
-| [WO-04](WO-04-daily-use-and-decision.md) | One week of real use; net time saved; verdict | Open |
+| [WO-01](WO-01-setup-and-supply-chain.md) | Install a pinned, verified blaze in isolation; confirm network behavior | Stopped: no working release (verdict above) |
+| [WO-02](WO-02-behavioral-equivalence.md) | Tests and CLI behavior match cargo exactly | Not run |
+| [WO-03](WO-03-speed-and-resources.md) | Measured speed and resource cost on real recompilation | Not run |
+| [WO-04](WO-04-daily-use-and-decision.md) | One week of real use; net time saved; verdict | Not run |
 
 The work orders run in order: WO-01, WO-02, WO-03, WO-04. If WO-02 fails, the initiative closes as
 NO.

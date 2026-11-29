@@ -16,12 +16,6 @@ Each initiative's own README or brief is authoritative for its state; this index
 |---|---|---|---|
 | OBLIGATIONS | `261126-OBLIGATIONS/README.md` | Charter obligations to verified acceptance | DBA-39 (Feature Workflow v17) issued 2026-11-28; default stays DBA-38 until a real feature acceptance validates v17; push pending review |
 
-## Queued
-
-| Feature ID | File | Title | Status |
-|---|---|---|---|
-| BLAZE | `261128-BLAZE/README.md` | blaze as an optional local Rust accelerator (pilot) | WO-01..WO-04 open; starts after OBLIGATIONS |
-
 ## Waiting on external triggers
 
 | Feature ID | File | Title | Status |
@@ -58,6 +52,7 @@ Each initiative's own README or brief is authoritative for its state; this index
 | VALIDITY | `261117-VALIDITY/README.md` | Dependency-accurate validity | Closed 2026-11-18 (DBA-35, DBA-36 issued) |
 | REVIEWER-AVAIL | `261122-REVIEWER-AVAIL/README.md` | Reviewer unavailability diagnostics | Closed 2026-11-22 (WO-01 accepted) |
 | CIFAST | `261126-CIFAST/README.md` | Fast, trustworthy CodeOS CI | Closed 2026-11-26 |
+| BLAZE | `261128-BLAZE/README.md` | blaze as an optional local Rust accelerator (pilot) | Closed 2026-11-29: NO, no blaze release works on Linux x86-64 with ext4; re-look on a stable release that does |
 
 ## Superseded
 
