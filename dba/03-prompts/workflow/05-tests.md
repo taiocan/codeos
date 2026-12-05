@@ -36,6 +36,12 @@ below.
 
 - Add behavioral tests covering every applicable Contract scenario, governed failure, and invariant
   falsifier. Test Contract notes only when they state observable requirements.
+- Derive invariant tests from the governed guarantee, not from implemented behavior. Cover the
+  materially distinct paths, input representations, and plausible failure mechanisms by which the
+  implementation could break the guarantee — for example escaped or decoded input, duplicated or
+  reordered input, or an identity owned by another record; these are illustrations, not a checklist.
+  Where one shared enforcement mechanism guards several paths, test it once and verify that the
+  relevant paths cannot bypass it instead of repeating the test per path.
 - Write automated tests for every Contract quality requirement whose declared verification method is
   a test, exercising it under the stated workload and operating context. For a requirement verified
   by measurement, analysis, inspection, review, or operational evidence, record the method and what
