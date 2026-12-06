@@ -215,7 +215,20 @@ pub fn assemble(
     };
     let mut verification_records = BTreeMap::new();
     let store = VerificationStore::at(&project.codeos_dir());
-    let dependency_additions = validate_additions(project, additions)?;
+    // IMPACT WO-01: a revalidation candidate keeps every dependency addition its accepted bundle
+    // declared, so it binds the complete accepted input state and any later change to one of them
+    // makes it, and any review of it, stale.
+    let mut additions = additions.to_vec();
+    if kind == "post_acceptance_revalidation" {
+        if let Some(accepted) = latest_accepted_bundle(project, &subject.id)? {
+            additions.extend(
+                CandidateStore::at(&project.codeos_dir())
+                    .read(&accepted)?
+                    .dependency_additions,
+            );
+        }
+    }
+    let dependency_additions = validate_additions(project, &additions)?;
     let qualification_bindings =
         checker::qualification_bindings(project, subject, "candidate", &dependency_additions)?;
     let qualification =

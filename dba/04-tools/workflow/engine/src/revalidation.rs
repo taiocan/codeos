@@ -130,20 +130,50 @@ impl RevalidationStore {
     }
 }
 
+/// The accepted implementation/dependency surface of a feature: the implementation paths plus the
+/// dependency additions its accepted Candidate Bundle declared (IMPACT WO-01). A declared addition
+/// is a dependency of the accepted evidence, so a change to it is a revalidation trigger.
+pub(crate) fn surface_paths(project: &Project, subject_id: &str) -> Result<Vec<String>> {
+    let mut paths = project.implementation_paths();
+    if let Ok(acceptance) = latest_acceptance(project, subject_id) {
+        if let Some(bundle) = acceptance.bindings.get("candidate_bundle") {
+            let bundle =
+                crate::candidate::CandidateStore::at(&project.codeos_dir()).read(bundle)?;
+            for addition in bundle.dependency_additions {
+                if !paths.contains(&addition) {
+                    paths.push(addition);
+                }
+            }
+        }
+    }
+    Ok(paths)
+}
+
 /// Whether the working tree changes the accepted implementation/dependency surface.
-pub(crate) fn surface_uncommitted(project: &Project) -> Result<bool> {
-    let mut args = vec!["status", "--porcelain", "--"];
-    let paths = project.implementation_paths();
-    args.extend(paths.iter().map(String::as_str));
-    Ok(!git(project, &args)?.is_empty())
+pub(crate) fn surface_uncommitted(project: &Project, subject_id: &str) -> Result<bool> {
+    let mut args = vec!["status".to_string(), "--porcelain".into(), "--".into()];
+    args.extend(surface_paths(project, subject_id)?);
+    Ok(!git(
+        project,
+        &args.iter().map(String::as_str).collect::<Vec<_>>(),
+    )?
+    .is_empty())
 }
 
 /// The only commit `identified_change` accepts as a trigger: the latest one changing the surface.
-fn latest_surface_commit(project: &Project) -> Result<Option<String>> {
-    let mut args = vec!["log", "-1", "--format=%H", "--"];
-    let paths = project.implementation_paths();
-    args.extend(paths.iter().map(String::as_str));
-    Ok(Some(git(project, &args)?).filter(|sha| !sha.is_empty()))
+fn latest_surface_commit(project: &Project, subject_id: &str) -> Result<Option<String>> {
+    let mut args = vec![
+        "log".to_string(),
+        "-1".into(),
+        "--format=%H".into(),
+        "--".into(),
+    ];
+    args.extend(surface_paths(project, subject_id)?);
+    Ok(Some(git(
+        project,
+        &args.iter().map(String::as_str).collect::<Vec<_>>(),
+    )?)
+    .filter(|sha| !sha.is_empty()))
 }
 
 /// The next atomic operation of Governance v4 post-acceptance revalidation for an accepted
@@ -173,10 +203,10 @@ pub fn next_step(project: &Project, subject: &Subject) -> RevalidationStep {
 
 fn derive_step(project: &Project, subject: &Subject) -> Result<RevalidationStep> {
     use RevalidationStep::*;
-    if surface_uncommitted(project)? {
+    if surface_uncommitted(project, &subject.id)? {
         return Ok(CommitChange);
     }
-    let Some(trigger) = latest_surface_commit(project)? else {
+    let Some(trigger) = latest_surface_commit(project, &subject.id)? else {
         return Ok(Ineligible("no commit changes the accepted surface".into()));
     };
     if let Err(error) = preflight(project, &subject.id, &trigger) {
@@ -237,7 +267,7 @@ pub(crate) fn identified_change(
 ) -> Result<IdentifiedChange> {
     // Evidence binds to the implementation state, so the trigger is the latest commit changing the
     // accepted surface; later commits and the working tree must leave that surface unchanged.
-    let implementation_paths = project.implementation_paths();
+    let implementation_paths = surface_paths(project, subject_id)?;
     let surface_args = |mut args: Vec<String>| {
         args.push("--".into());
         args.extend(implementation_paths.iter().cloned());
@@ -255,7 +285,7 @@ pub(crate) fn identified_change(
         format!("{trigger_commit}..HEAD"),
     ]))?
     .is_empty()
-        || surface_uncommitted(project)?
+        || surface_uncommitted(project, subject_id)?
     {
         anyhow::bail!("trigger must be the latest change to the accepted surface so evidence binds exactly to it");
     }
@@ -373,6 +403,7 @@ pub fn build_case(project: &Project, subject_id: &str, trigger: &str) -> Result<
             anyhow::bail!("governed meaning changed at {key}; use a normal semantic revision");
         }
     }
+    eligible(project, subject_id)?;
     let trigger_commit = git(
         project,
         &["rev-parse", "--verify", &format!("{trigger}^{{commit}}")],
@@ -383,7 +414,14 @@ pub fn build_case(project: &Project, subject_id: &str, trigger: &str) -> Result<
     } = identified_change(project, subject_id, &trigger_commit, &acceptance.timestamp)?;
     let original = latest_impl_before(project, subject_id, &acceptance.timestamp)?;
     let current = project.implementation_state()?;
-    if original == current {
+    // A bundle-based acceptance is stale by the common assessment, which also covers declared
+    // dependency additions outside the implementation state.
+    let stale = if acceptance.bindings.contains_key("candidate_bundle") {
+        !acceptance_assessment(project, subject_id)?.current
+    } else {
+        original != current
+    };
+    if !stale {
         anyhow::bail!("acceptance implementation evidence is not stale");
     }
     let vstore = VerificationStore::at(&project.codeos_dir());
@@ -402,6 +440,9 @@ pub fn build_case(project: &Project, subject_id: &str, trigger: &str) -> Result<
         ) && (name != "runtime_event_schema"
             || record.timestamp.as_str() > acceptance.timestamp.as_str());
         if !current_record {
+            if name == "runtime_event_schema" {
+                anyhow::bail!("runtime events must be observed after the acceptance they revalidate: run `codeos-workflow verify-events --subject {subject_id} ...`");
+            }
             anyhow::bail!("{name} verification is not current for the revalidation implementation");
         }
         current_verifications.insert(name.into(), hashing::record_identity(&record)?);
@@ -416,7 +457,7 @@ pub fn build_case(project: &Project, subject_id: &str, trigger: &str) -> Result<
     }
     let semantic_revision =
         semantic_revision(&std::fs::read_to_string(project.intent(subject_id))?)?;
-    let diff = surface_diff(project, &trigger_parent, &trigger_commit, true)?;
+    let diff = surface_diff(project, subject_id, &trigger_parent, &trigger_commit, true)?;
     Ok(RevalidationCase {
         subject: subject_id.into(),
         semantic_revision,
@@ -434,6 +475,32 @@ pub fn build_case(project: &Project, subject_id: &str, trigger: &str) -> Result<
     })
 }
 
+/// IMPACT WO-01: revalidation eligibility, read from the common assessment and never recomputed.
+/// An unapproved Charter is no authority to restore validity under, and a changed approved meaning
+/// (or an uncertain one) can only be resolved by ordinary governed work and renewed acceptance.
+fn eligible(project: &Project, subject_id: &str) -> Result<()> {
+    anyhow::ensure!(
+        crate::evidence::approval_recorded(&project.charter())?,
+        "the Charter has no recorded approval; approve it before revalidation"
+    );
+    let assessment = acceptance_assessment(project, subject_id)?;
+    if let Some(reason @ ("SEMANTIC_CHANGE_REQUIRED" | "ARCHITECTURE_CHANGE_REQUIRED")) =
+        assessment.reason
+    {
+        let changed: Vec<_> = assessment
+            .comparisons
+            .iter()
+            .filter(|c| c.changed())
+            .map(|c| c.surface.clone())
+            .collect();
+        anyhow::bail!(
+            "{reason} ({}); revalidation cannot restore a changed approved meaning: revise or confirm the specification, then renew acceptance",
+            changed.join(", ")
+        );
+    }
+    Ok(())
+}
+
 /// Validate revalidation eligibility without requiring or writing fresh evidence.
 pub fn preflight(project: &Project, subject_id: &str, trigger: &str) -> Result<()> {
     anyhow::ensure!(
@@ -447,6 +514,7 @@ pub fn preflight(project: &Project, subject_id: &str, trigger: &str) -> Result<(
             anyhow::bail!("governed meaning changed at {key}; use ordinary governed work");
         }
     }
+    eligible(project, subject_id)?;
     let trigger_commit = git(
         project,
         &["rev-parse", "--verify", &format!("{trigger}^{{commit}}")],
@@ -457,7 +525,7 @@ pub fn preflight(project: &Project, subject_id: &str, trigger: &str) -> Result<(
 
 pub fn packet(project: &Project, case: &RevalidationCase) -> Result<String> {
     let context = |path: PathBuf| -> Result<String> { Ok(std::fs::read_to_string(path)?) };
-    Ok(format!("# POST_ACCEPTANCE_REVALIDATION\n\nDecide exactly `REVALIDATED` or `REVALIDATION FAILED`. Answer only whether the previously accepted feature still satisfies its unchanged approved meaning after the identified later change. Do not reopen historical findings or propose a new semantic revision.\n\n## Mechanical case\n```json\n{}\n```\n\n## Unchanged Intent\n{}\n\n## Unchanged Contract\n{}\n\n## Unchanged Event Schema\n{}\n\n## Trigger diff\n```diff\n{}\n```\n", serde_json::to_string_pretty(case)?, context(project.intent(&case.subject))?, context(project.contract(&case.subject))?, context(project.event_schema(&case.subject))?, String::from_utf8(surface_diff(project, &case.trigger_parent, &case.trigger_commit, false)?)?))
+    Ok(format!("# POST_ACCEPTANCE_REVALIDATION\n\nDecide exactly `REVALIDATED` or `REVALIDATION FAILED`. Answer only whether the previously accepted feature still satisfies its unchanged approved meaning after the identified later change. Do not reopen historical findings or propose a new semantic revision.\n\n## Mechanical case\n```json\n{}\n```\n\n## Unchanged Intent\n{}\n\n## Unchanged Contract\n{}\n\n## Unchanged Event Schema\n{}\n\n## Trigger diff\n```diff\n{}\n```\n", serde_json::to_string_pretty(case)?, context(project.intent(&case.subject))?, context(project.contract(&case.subject))?, context(project.event_schema(&case.subject))?, String::from_utf8(surface_diff(project, &case.subject, &case.trigger_parent, &case.trigger_commit, false)?)?))
 }
 
 pub fn record(
@@ -583,6 +651,24 @@ fn derive_acceptance_assessment(project: &Project, subject: &str) -> Result<Acce
             return stale(assessment, "ARCHITECTURE_CHANGE_REQUIRED");
         }
     }
+    // IMPACT WO-01 (Doctrine v11): an owned obligation whose meaning changed is a changed approved
+    // meaning. When the acceptance-time meanings cannot be established for a feature that owns
+    // obligations, or the Charter cannot be read, the impact is uncertain and treated the same way.
+    if project.feature_workflow_version()? >= 16 {
+        let owned = owned_obligation_comparisons(project, subject, &acceptance);
+        let comparisons = owned.unwrap_or_else(|error| {
+            vec![hashing::Comparison {
+                surface: "obligations".into(),
+                was: None,
+                now: Some(format!("{error:#}")),
+            }]
+        });
+        let changed = comparisons.iter().any(hashing::Comparison::changed);
+        assessment.comparisons.extend(comparisons);
+        if changed {
+            return stale(assessment, "SEMANTIC_CHANGE_REQUIRED");
+        }
+    }
     if project.feature_workflow_version()? >= 11 {
         let feature = Subject::resolve(project, crate::contract::Workflow::Feature, subject)?;
         for (claim, state) in inherited_evidence(project, &feature)? {
@@ -642,6 +728,27 @@ fn derive_acceptance_assessment(project: &Project, subject: &str) -> Result<Acce
     } else {
         stale(assessment, "REVALIDATION_REQUIRED")
     }
+}
+
+/// The owned-obligation comparisons of an accepted feature. A feature whose current Contract covers
+/// nothing owns nothing (its Contract meaning is unchanged since acceptance at this point).
+fn owned_obligation_comparisons(
+    project: &Project,
+    subject: &str,
+    acceptance: &Receipt,
+) -> Result<Vec<hashing::Comparison>> {
+    let contract = std::fs::read_to_string(project.contract(subject)).unwrap_or_default();
+    let covers = crate::obligations::parse_contract(&contract)?
+        .iter()
+        .any(|scenario| !scenario.covers.is_empty());
+    let accepted = match acceptance.bindings.get("candidate_bundle") {
+        Some(bundle) => crate::obligations::accepted_meanings(project, subject, bundle)?,
+        None => None,
+    };
+    if !covers && accepted.as_ref().is_none_or(BTreeMap::is_empty) {
+        return Ok(Vec::new());
+    }
+    crate::obligations::owned_meaning_comparisons(project, subject, accepted.as_ref())
 }
 
 fn accepted_architecture_identity(
@@ -805,13 +912,19 @@ fn semantic_revision(text: &str) -> Result<u64> {
 }
 /// The identified change: the diff from its base through the trigger, limited to the accepted
 /// implementation surface.
-fn surface_diff(project: &Project, base: &str, trigger: &str, binary: bool) -> Result<Vec<u8>> {
+fn surface_diff(
+    project: &Project,
+    subject_id: &str,
+    base: &str,
+    trigger: &str,
+    binary: bool,
+) -> Result<Vec<u8>> {
     let mut args = vec!["diff"];
     if binary {
         args.push("--binary");
     }
     args.extend([base, trigger, "--"]);
-    let paths = project.implementation_paths();
+    let paths = surface_paths(project, subject_id)?;
     args.extend(paths.iter().map(String::as_str));
     git_bytes(project, &args)
 }
@@ -1038,7 +1151,9 @@ mod tests {
         // The derived trigger is the only commit `identified_change` accepts: the latest surface
         // commit, not the later governance-only commit.
         assert_eq!(
-            latest_surface_commit(&project).unwrap().as_deref(),
+            latest_surface_commit(&project, "F-0001")
+                .unwrap()
+                .as_deref(),
             Some(c[2].as_str())
         );
         identified_change(&project, "F-0001", &c[2], "2026-01-01T00:00:00Z").unwrap();

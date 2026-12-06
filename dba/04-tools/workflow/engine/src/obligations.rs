@@ -513,7 +513,7 @@ fn leaf_row(
             match &inputs.qualification {
                 None => row
                     .notes
-                    .push("no current project qualification record".into()),
+                    .push("no current project qualification record for this Charter and configuration — run `codeos-workflow qualify-project`".into()),
                 Some(q) => match meaning_current(&q.meanings, obligation) {
                     Err(note) => row.notes.push(note),
                     Ok(()) => match q.statuses.get(id).map(String::as_str) {
@@ -657,6 +657,79 @@ fn covered_meanings(project: &Project, feature: &str) -> Result<BTreeMap<String,
     Ok(out)
 }
 
+/// The obligation meanings an accepted feature was verified against: those recorded on the F5
+/// `behavior` record its accepted Candidate Bundle cites. `None` when they cannot be established
+/// (no such record, or a record without recorded meanings).
+pub fn accepted_meanings(
+    project: &Project,
+    feature: &str,
+    bundle_id: &str,
+) -> Result<Option<BTreeMap<String, String>>> {
+    let bundle = crate::candidate::CandidateStore::at(&project.codeos_dir()).read(bundle_id)?;
+    let Some(cited) = bundle.verification_records.get("F5/behavior") else {
+        return Ok(None);
+    };
+    for record in VerificationStore::at(&project.codeos_dir()).all()? {
+        if record.subject != feature
+            || record.checkpoint != "F5"
+            || record.verification != "behavior"
+        {
+            continue;
+        }
+        let identity = if bundle.schema_version >= 3 {
+            crate::validity::content_identity(project, &record)?
+        } else {
+            crate::hashing::record_identity(&record)?
+        };
+        if &identity == cited {
+            return Ok(record_meanings(record.details.as_ref()));
+        }
+    }
+    Ok(None)
+}
+
+/// IMPACT WO-01 (Doctrine v11): compare each obligation an accepted feature owns, at acceptance
+/// and now. An owned obligation that changed meaning, disappeared, or became a parent of clauses
+/// is a changed approved meaning; `accepted` of `None` (meanings not established) is reported as
+/// changed, so uncertainty never restores validity.
+pub fn owned_meaning_comparisons(
+    project: &Project,
+    feature: &str,
+    accepted: Option<&BTreeMap<String, String>>,
+) -> Result<Vec<crate::hashing::Comparison>> {
+    let Some(accepted) = accepted else {
+        return Ok(vec![crate::hashing::Comparison {
+            surface: "obligations".into(),
+            was: None,
+            now: Some("acceptance-time obligation meanings are not recorded".into()),
+        }]);
+    };
+    let charter = parse_charter(&std::fs::read_to_string(project.charter())?)?;
+    let contract = std::fs::read_to_string(project.contract(feature)).unwrap_or_default();
+    let mut owned: BTreeSet<String> = accepted.keys().cloned().collect();
+    for scenario in parse_contract(&contract)? {
+        owned.extend(scenario.covers);
+    }
+    Ok(owned
+        .into_iter()
+        .map(|id| {
+            let parent = charter
+                .keys()
+                .any(|other| parent_of(other) == Some(id.as_str()));
+            let now = match charter.get(&id) {
+                Some(_) if parent => Some("now a parent of clauses".to_string()),
+                Some(obligation) => Some(obligation.meaning.clone()),
+                None => None,
+            };
+            crate::hashing::Comparison {
+                surface: format!("obligation:{id}"),
+                was: accepted.get(&id).cloned(),
+                now,
+            }
+        })
+        .collect())
+}
+
 /// Under Feature Workflow v16, add the obligation meanings a record was produced for to its
 /// details: the subject's covered obligations, or every unclaused `C-n` for qualification. A
 /// recorded value, never a dependency.
@@ -784,6 +857,17 @@ fn qualification_evidence(project: &Project) -> Result<Option<QualificationEvide
     let Ok(subject) = Subject::resolve(project, Workflow::Feature, &record.subject) else {
         return Ok(None);
     };
+    // IMPACT WO-01 (Doctrine v11): a check counts only under the configuration it consumed.
+    // Qualification runs against the whole `codeos.yaml` and records its identity; a record made
+    // under another configuration is not current evidence, so qualification must be renewed.
+    let consumed = record
+        .details
+        .as_ref()
+        .and_then(|d| d.get("configuration_sha256"))
+        .and_then(Value::as_str);
+    if consumed != crate::hashing::file_sha256(&project.codeos_yaml())?.as_deref() {
+        return Ok(None);
+    }
     let want =
         crate::checker::record_bindings(project, &subject, "candidate", "project_qualification")?;
     Ok(qualification_from_record(&record, &want))

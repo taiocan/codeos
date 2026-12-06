@@ -5979,6 +5979,82 @@ pub struct PathStep {
     pub consent: &'static str,
 }
 
+/// The remaining Post-Acceptance Dependency Revalidation of a feature, from the same step derivation
+/// `next` reports: the stale verifications, then the revalidation candidate and its Stage 8 review.
+fn revalidation_path(project: &Project, subject: &Subject) -> Result<Vec<PathStep>> {
+    use crate::revalidation::RevalidationStep as R;
+    let id = &subject.id;
+    let step = |checkpoint: &str, kind, item: String, action, actor, command: String| PathStep {
+        checkpoint: checkpoint.into(),
+        title: "Post-acceptance revalidation".into(),
+        state: "STALE",
+        kind,
+        item,
+        action,
+        actor,
+        claims: vec![],
+        last_provider_calls: None,
+        command,
+        consent: "later",
+    };
+    let trigger = match crate::revalidation::next_step(project, subject) {
+        R::RunVerification { trigger } | R::PrepareCandidate { trigger } => trigger,
+        R::RunReview { bundle } | R::ResolveReviewFinding { bundle } => {
+            return Ok(vec![step(
+                "F7",
+                "review",
+                "stage 8".into(),
+                "required",
+                Actor::Assisted,
+                format!("the Stage 8 review of revalidation candidate {bundle}"),
+            )]);
+        }
+        R::CommitChange => {
+            return Ok(vec![step(
+                "F7",
+                "specification",
+                "revalidation".into(),
+                "required",
+                Actor::Assisted,
+                "commit the changed accepted surface so a revalidation trigger can be identified"
+                    .into(),
+            )]);
+        }
+        R::Ineligible(reason) => {
+            return Ok(vec![step(
+                "F7",
+                "specification",
+                "revalidation".into(),
+                "required",
+                Actor::Assisted,
+                reason,
+            )]);
+        }
+    };
+    let mut steps: Vec<_> = stale_revalidation_verifications(project, subject)?
+        .into_iter()
+        .map(|(checkpoint, mechanic, _)| {
+            step(
+                checkpoint,
+                "verification",
+                mechanic.to_string(),
+                "rerun",
+                Actor::Auto,
+                format!("codeos-workflow check --workflow feature --subject {id} --revalidation --trigger {trigger}"),
+            )
+        })
+        .collect();
+    steps.push(step(
+        "F7",
+        "review",
+        "stage 8".into(),
+        "required",
+        Actor::Assisted,
+        format!("codeos-workflow prepare-candidate --subject {id} --revalidation --trigger {trigger}, then the Stage 8 review"),
+    ));
+    Ok(steps)
+}
+
 /// The whole remaining path of a feature: every applicable checkpoint that is not yet PASS, with
 /// each step its contract requires.
 pub fn whole_path_plan(project: &Project, subject: &Subject) -> Result<Vec<PathStep>> {
@@ -5986,6 +6062,14 @@ pub fn whole_path_plan(project: &Project, subject: &Subject) -> Result<Vec<PathS
         subject.workflow == Workflow::Feature,
         "the whole-path plan applies to features"
     );
+    // IMPACT WO-01: an accepted feature whose common assessment routes it to revalidation is
+    // planned as that revalidation, never as an ordinary F7-F9 cycle.
+    if crate::revalidation::historically_accepted(project, &subject.id)?
+        && crate::revalidation::acceptance_assessment(project, &subject.id)?.reason
+            == Some("REVALIDATION_REQUIRED")
+    {
+        return revalidation_path(project, subject);
+    }
     let reports = evaluate(project, subject)?;
     let contract = contract_for(
         subject.workflow,
