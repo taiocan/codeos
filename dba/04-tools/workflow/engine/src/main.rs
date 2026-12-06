@@ -937,6 +937,21 @@ fn run(cli: &Cli, start: &std::path::Path) -> Result<i32> {
             if !log.is_empty() {
                 println!();
             }
+            // IMPACT WO-01: a revalidation run reports the revalidation's next step from the common
+            // assessment, not the ordinary F1-F9 path it deliberately does not reopen.
+            if t.revalidation {
+                let plan = checker::whole_path_plan(&project, &subject)?;
+                println!("NEXT (post-acceptance revalidation)");
+                match plan.first() {
+                    Some(step) => println!("  {}", step.command),
+                    None => println!("  nothing blocked — accepted snapshot is current"),
+                }
+                return Ok(if plan.is_empty() {
+                    EXIT_SUCCESS
+                } else {
+                    EXIT_BLOCKED
+                });
+            }
             let reports = checker::evaluate(&project, &subject)?;
             println!(
                 "{}",

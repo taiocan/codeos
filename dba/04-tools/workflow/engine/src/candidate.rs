@@ -372,7 +372,7 @@ fn require_pre_candidate_qualification(
             anyhow::bail!("candidate pre-candidate project qualification failed")
         }
         RecordState::Stale { binding, .. } => anyhow::bail!(
-            "candidate pre-candidate project qualification is stale: {binding} changed"
+            "candidate pre-candidate project qualification is stale: {binding} changed; rerun `codeos-workflow qualify-project --mode acceptance` with the candidate's --include"
         ),
     }
 }
