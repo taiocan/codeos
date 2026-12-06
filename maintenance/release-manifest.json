@@ -1,15 +1,15 @@
 {
   "schema": 1,
-  "release_id": "codeos-2d851e05ee62e830",
-  "source_sha256": "2d851e05ee62e8307319571baeaa8b446ea3d651b27f595df1d4660d64939cce",
+  "release_id": "codeos-1d06a8105b7b357b",
+  "source_sha256": "1d06a8105b7b357b37f7b37d122422ef98fdedbd36f78babcc7d34078be90ef6",
   "binaries": {
     "codeos-workflow": {
-      "sha256": "545c61eb4203e6312e34e0aa1c18853c0028ffdeaad8aae450372dc9c722baa8",
-      "build_id": "2d851e05ee62e8307319571baeaa8b446ea3d651b27f595df1d4660d64939cce"
+      "sha256": "296641311605214a679dae901ca0fdf5640f10c0732b56cc05c39211b8486c09",
+      "build_id": "1d06a8105b7b357b37f7b37d122422ef98fdedbd36f78babcc7d34078be90ef6"
     },
     "codeos-reviewer": {
-      "sha256": "8b93de9b11ad4ff5cfdd7e55134ab83913f34b218d35d9f1bbfe1154a6faf06e",
-      "build_id": "2d851e05ee62e8307319571baeaa8b446ea3d651b27f595df1d4660d64939cce"
+      "sha256": "406301271b229abdd40d5191a35ad4a4bba34a21fd75516bc14e4e61a6e4fa10",
+      "build_id": "1d06a8105b7b357b37f7b37d122422ef98fdedbd36f78babcc7d34078be90ef6"
     }
   },
   "toolchains": {
