@@ -32,7 +32,7 @@ qualification evidence is not bound to the configuration it consumed.
 
 | WO | Class | Title | Status |
 |---|---|---|---|
-| [WO-01](WO-01-common-assessment.md) | PROTECTED (conformance) | Common assessment and conformance repairs | In progress |
+| [WO-01](WO-01-common-assessment.md) | PROTECTED (conformance) | Common assessment and conformance repairs | Implemented 2026-12-06 (e230acc, c606329; release codeos-2d851e05ee62e830); awaits EvidenceAtlas adoption and human acceptance |
 | [WO-02](WO-02-complete-input-binding.md) | PROTECTED (new semantics) | Complete input binding, Feature Workflow v18 / DBA-40 | Awaiting semantic approval |
 
 This table is the only place WO status is kept.

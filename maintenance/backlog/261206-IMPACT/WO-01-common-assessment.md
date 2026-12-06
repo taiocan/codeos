@@ -30,3 +30,18 @@ unapproved Charter; malformed `covers:`; owned C-20.1 changed; missing acceptanc
 failed qualification; missing review; configuration mismatch; change after candidate preparation.
 `dba/04-tools/tests/run.sh`, clippy, JamFree regression, qualified release. Closes when the real
 EvidenceAtlas adoption restores F-0001 through the supported route and the human accepts.
+
+## Results (2026-12-06)
+
+- Engine: e230acc, c606329. Qualified release `codeos-2d851e05ee62e830`.
+- `tests/change_impact.rs` (9 tests) covers every listed case. The full engine suite passes (278
+  tests: 269 existing, unchanged, plus 9 new), and so do `dba/04-tools/tests/run.sh` and clippy.
+- Live JamFree (DBA-36) on the new release: 4 VALID, unchanged. Live EvidenceAtlas (DBA-38):
+  F-0001 VALID.
+- Disposable EvidenceAtlas replay (C-7 + DBA-39, approvals SIMULATED). Status, plan and next agree
+  on the route: stale product journey, then runtime events re-observed, then pre-candidate
+  qualification with the accepted includes, then the revalidation candidate. One real Codex Stage 8
+  review returned BLOCKED, because S-1's Power BI page check was not inspectable in the packet. That
+  is an EvidenceAtlas evidence gap that a passing review on the same artifacts did not raise.
+  Validity correctly stayed STALE with next "resolve the assessment".
+- Open: the real EvidenceAtlas adoption through its own decisions, then human acceptance.
