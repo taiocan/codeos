@@ -38,7 +38,8 @@ YAML
 done < <(jq -r '.configurations|to_entries[]|[.key,.value]|@tsv' "${SUPPORT}")
 
 if [[ "${CODEOS_SKIP_REAL_CONSUMERS:-0}" != 1 ]]; then
-  cargo build --quiet --locked --manifest-path "${ROOT}/dba/04-tools/workflow/engine/Cargo.toml"
+  CARGO_TARGET_DIR="${ROOT}/dba/04-tools/workflow/engine/target" \
+    cargo build --quiet --locked --manifest-path "${ROOT}/dba/04-tools/workflow/engine/Cargo.toml"
   workflow="${ROOT}/dba/04-tools/workflow/engine/target/debug/codeos-workflow"
   while IFS=$'\t' read -r name repository commit bundle bundle_sha256 golden; do
     local_candidate="${CODEOS_COMPATIBILITY_LOCAL_ROOT:-$(cd "${ROOT}/.." && pwd -P)}/${name}"

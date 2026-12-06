@@ -201,9 +201,7 @@ pub fn setup_temp_git_repo() -> (TempDir, String) {
 
 /// Path to the codeos-reviewer binary under test.
 pub fn binary() -> PathBuf {
-    let mut p = PathBuf::from(env!("CARGO_MANIFEST_DIR"));
-    p.push("target/debug/codeos-reviewer");
-    p
+    PathBuf::from(env!("CARGO_BIN_EXE_codeos-reviewer"))
 }
 
 /// Path to the Codeos repository root (four levels up from the reviewer engine).

@@ -16,3 +16,7 @@
 # Codeos reviewer pipeline — runtime state (sessions, stage-start) and pilot/test assessments
 .codeos-state/
 maintenance/reviews/codex/_scratch/
+
+# Isolated cargo build directories (see .cargo/config.toml)
+/target-dev/
+/target-qualified/

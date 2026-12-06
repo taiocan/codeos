@@ -18,7 +18,7 @@ WORK="$(mktemp -d)"
 trap 'rm -rf "${WORK}"' EXIT
 # Build inside the copy: the fixtures locate their toolkit from the compile-time manifest path, so
 # a binary built in another copy would replay against the wrong toolkit.
-unset CARGO_TARGET_DIR
+export CARGO_TARGET_DIR="${TOOLKIT}/dba/04-tools/workflow/engine/target"
 manifest="${TOOLKIT}/dba/04-tools/workflow/engine/Cargo.toml"
 
 CODEOS_QUALIFICATION_CONFIGURATION="${ID}" \

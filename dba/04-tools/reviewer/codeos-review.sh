@@ -3,7 +3,7 @@
 # Subcommands: review / plan / decision / diagnose /
 #              inspect-architecture-scopes
 # (see: codeos-reviewer --help)
-# To build: cargo build --release --manifest-path dba/04-tools/reviewer/engine/Cargo.toml
+# To build: bash dba/04-tools/release/build-qualified-release.sh (publishes the qualified binary)
 #
 # Exit codes: 1 = not a git repo, 2 = binary not found. Other codes belong to the Rust binary
 # (dba/04-tools/reviewer/engine/src/main.rs) and are passed through unchanged.
@@ -26,7 +26,7 @@ BINARY="${CODEOS_ROOT}/dba/04-tools/reviewer/engine/target/release/codeos-review
 if [[ ! -x "${BINARY}" ]]; then
   command -v codeos-reviewer >/dev/null 2>&1 && BINARY="codeos-reviewer" || {
     echo "error: binary not found at ${BINARY} and not on PATH" >&2
-    echo "       Build: cargo build --release --manifest-path ${CODEOS_ROOT}/dba/04-tools/reviewer/engine/Cargo.toml" >&2
+    echo "       Build: bash ${CODEOS_ROOT}/dba/04-tools/release/build-qualified-release.sh" >&2
     exit 2
   }
 fi

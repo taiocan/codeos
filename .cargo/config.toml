@@ -1,0 +1,6 @@
+# Ordinary development builds never write the qualified binaries that downstream projects run
+# through `.codeos/toolkit/dba/04-tools/<tool>/engine/target/release/`. Every cargo build started
+# inside this repository goes to `target-dev/`; only `dba/04-tools/release/build-qualified-release.sh`
+# publishes qualified binaries, from its own isolated build directory.
+[build]
+target-dir = "target-dev"

@@ -30,12 +30,24 @@ release_id="codeos-${source_sha:0:16}"
 
 export CODEOS_RELEASE_ID="${release_id}"
 export CODEOS_RELEASE_SOURCE_SHA256="${source_sha}"
-cargo build --release --locked --manifest-path "${ROOT}/dba/04-tools/workflow/engine/Cargo.toml"
-cargo build --release --locked --manifest-path "${ROOT}/dba/04-tools/reviewer/engine/Cargo.toml"
+# Build in an isolated directory, never in place: downstream projects run the published binaries.
+build_dir="${ROOT}/target-qualified"
+CARGO_TARGET_DIR="${build_dir}" cargo build --release --locked --manifest-path "${ROOT}/dba/04-tools/workflow/engine/Cargo.toml"
+CARGO_TARGET_DIR="${build_dir}" cargo build --release --locked --manifest-path "${ROOT}/dba/04-tools/reviewer/engine/Cargo.toml"
 
+# Publish each binary by an atomic rename into the path downstream projects resolve, so no reader
+# ever sees a partly written or unqualified executable. The manifest is renamed last.
+publish() {
+  local built="$1" destination="$2"
+  mkdir -p "$(dirname "${destination}")"
+  install -m 0755 "${built}" "${destination}.publishing.$$"
+  mv -f "${destination}.publishing.$$" "${destination}"
+}
 workflow="${ROOT}/dba/04-tools/workflow/engine/target/release/codeos-workflow"
 reviewer="${ROOT}/dba/04-tools/reviewer/engine/target/release/codeos-reviewer"
-generated="$(mktemp)"
+publish "${build_dir}/release/codeos-workflow" "${workflow}"
+publish "${build_dir}/release/codeos-reviewer" "${reviewer}"
+generated="$(mktemp "${MANIFEST}.publishing.XXXXXX")"
 trap 'rm -f "${generated}"' EXIT
 jq -n \
   --arg release_id "${release_id}" \
