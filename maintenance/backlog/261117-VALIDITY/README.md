@@ -59,6 +59,47 @@ lookahead. Then measure again before adding anything.
 
 This table is the only place WO status is kept.
 
+## Open correction: revalidation after a Charter or DBA change
+
+**PROTECTED · proposed semantics awaiting approval.** EvidenceAtlas approved the wording of its
+C-7 draft on 2026-12-06. Applying the amendment and adopting DBA-39 remain deferred.
+
+A disposable replay from EvidenceAtlas `c82927f` on qualified release
+`codeos-d488d29ad0d6a476` replaced DBA-38 with DBA-39 in Charter C-7 and selected DBA-39.
+The F-0001 F9 receipt `bff366e2…` remained complete, but current validity became
+`STALE / REVALIDATION_REQUIRED`. Both `check --revalidation --plan` and
+`prepare-candidate --revalidation`, given the paired change commit, rejected it with
+`trigger does not change the accepted implementation/dependency surface`. The trigger check
+filters Git changes by implementation paths, while the accepted bundle also binds the Charter.
+The replay also found a stale B4 receipt and stale project qualification.
+
+Proposed boundary: recognize an approved Charter or DBA change that affects accepted bindings
+without requiring a product edit. Recheck the resolved configuration, project qualification,
+and affected Charter obligations. Keep technical verification reusable when its dependencies
+still match. Require fresh independent review when its judged guarantees change or the governing
+policy expressly requires it. Preserve the F9 receipt and record an auditable revalidation
+decision before restoring current validity. Keep the existing B4 human confirmation requirement.
+
+Verification: replay the paired C-7 and DBA-39 change against the accepted F-0001 snapshot in a
+disposable checkout. Establish the exact checks and decisions required, complete them through the
+supported workflow, and prove that validity returns only with the revalidation record. Verify
+that an unapproved Charter, a mismatched project configuration, a failed qualification, and a
+missing required review each block restoration. Compare with an implementation-change replay to
+preserve its existing checks. Bring the supported result back to EvidenceAtlas before requesting
+actual Charter amendment and adoption approval.
+
+**Human decisions (2026-12-06).** Investigation replays (baseline, Charter-only, DBA-only,
+combined, unapproved draft, owned obligation C-20.1 changed) showed four consumers judging impact
+separately (validity, revalidation trigger, evidence reuse, `next`), owned-obligation meaning
+absent from validity, and qualification evidence not bound to the configuration it consumed.
+Approved: one authoritative change-impact assessment for all consumers; changed approved meaning
+takes precedence over evidence deficiencies; uncertain impact prevents restoration; candidates and
+reviews bind the complete relevant input state; configuration currency means the configuration the
+check consumed; conservative invalidation over sophisticated analysis; review reuse deferred. The
+governed term "Post-Acceptance Dependency Revalidation" already covers declared dependency
+additions (conformance); extending it to undeclared governing inputs is new semantics and is
+version-gated. Implementation moved to [IMPACT](../261206-IMPACT/README.md).
+
 ## Deferred
 
 - **Atomic multi-feature acceptance.** Its motivating defect was fixed in 2ae639e; no evidence of
