@@ -32,7 +32,7 @@ qualification evidence is not bound to the configuration it consumed.
 
 | WO | Class | Title | Status |
 |---|---|---|---|
-| [WO-01](WO-01-common-assessment.md) | PROTECTED (conformance) | Common assessment and conformance repairs | Implemented and pushed 2026-12-06 (e230acc, c606329, e6f4933; release codeos-1d06a8105b7b357b); OPEN until the EvidenceAtlas adoption succeeds and the human accepts |
+| [WO-01](WO-01-common-assessment.md) | PROTECTED (conformance) | Common assessment and conformance repairs | Accepted 2026-12-06 (e230acc, c606329, e6f4933; release codeos-1d06a8105b7b357b). Closure evidence: EvidenceAtlas adopted DBA-39 through the approved C-7 amendment (1c44d8a), recorded B4 confirmation and revalidation evidence (e1f2800) and passed live F-0001 revalidation (585b40c); F-0001 COMPLETE · VALID with its F9 decision and implementation unchanged. Not a new F9 acceptance under Feature Workflow v17; DBA-38 stays the default |
 | [WO-02](WO-02-complete-input-binding.md) | PROTECTED (new semantics) | Complete input binding, Feature Workflow v18 / DBA-40 | Awaiting semantic approval |
 
 This table is the only place WO status is kept.
