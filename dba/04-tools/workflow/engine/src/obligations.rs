@@ -699,7 +699,7 @@ pub fn owned_meaning_comparisons(
 ) -> Result<Vec<crate::hashing::Comparison>> {
     let Some(accepted) = accepted else {
         return Ok(vec![crate::hashing::Comparison {
-            surface: "obligations".into(),
+            surface: crate::revalidation::UNRECORDED_MEANINGS.into(),
             was: None,
             now: Some("acceptance-time obligation meanings are not recorded".into()),
         }]);

@@ -4,6 +4,7 @@
 
 mod fai_fixture;
 
+use codeos_workflow::contract::ActionType;
 use codeos_workflow::verification::{VerificationRecord, VerificationStore};
 use codeos_workflow::{candidate, checker, obligations, revalidation};
 use fai_fixture::*;
@@ -38,6 +39,12 @@ fn reason(fx: &Fixture) -> Option<&'static str> {
     } else {
         assessment.reason
     }
+}
+
+/// The recovery route the common assessment names for a semantic staleness.
+fn route(fx: &Fixture) -> (String, ActionType) {
+    let assessment = revalidation::acceptance_assessment(&fx.project(), "F-0001").unwrap();
+    revalidation::semantic_route(&assessment)
 }
 
 fn valid(fx: &Fixture) -> bool {
@@ -286,6 +293,12 @@ fn a_changed_owned_obligation_requires_renewed_acceptance_not_revalidation() {
             .unwrap_err()
             .to_string();
         assert!(refusal.contains("obligation:R-1"), "{refusal}");
+        let (text, action) = route(&fx);
+        assert_eq!(action, ActionType::ReviseSpecification, "{text}");
+        assert!(
+            text.contains("revise or confirm the specification"),
+            "{text}"
+        );
         if declared {
             assert!(checker::run_revalidation_checks(
                 &fx.project(),
@@ -356,7 +369,13 @@ fn unapproved_or_malformed_inputs_block_restoration() {
     );
     commit(&fx, "malformed Charter");
     assert_eq!(reason(&fx), Some("SEMANTIC_CHANGE_REQUIRED"));
-    assert!(revalidation::preflight(&fx.project(), "F-0001", "HEAD").is_err());
+    let refusal = revalidation::preflight(&fx.project(), "F-0001", "HEAD")
+        .unwrap_err()
+        .to_string();
+    assert!(refusal.contains("correct the malformed input"), "{refusal}");
+    let (text, action) = route(&fx);
+    assert_eq!(action, ActionType::AuthorArtifact, "{text}");
+    assert!(text.contains("more than once"), "{text}");
 }
 
 /// An acceptance whose obligation meanings were never recorded (accepted before v16) cannot be
@@ -378,10 +397,13 @@ fn missing_acceptance_time_meanings_block_restoration() {
         assessment
             .comparisons
             .iter()
-            .any(|c| c.surface == "obligations" && c.changed()),
+            .any(|c| c.surface == revalidation::UNRECORDED_MEANINGS && c.changed()),
         "{:?}",
         assessment.comparisons
     );
+    let (text, action) = route(&fx);
+    assert_eq!(action, ActionType::PrepareCandidate, "{text}");
+    assert!(text.contains("renew acceptance"), "{text}");
 }
 
 /// A qualification check counts for an obligation only under the configuration it consumed; a

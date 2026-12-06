@@ -323,6 +323,15 @@ impl ProjectStatus {
                         _ => "revalidate only the affected accepted surface".into(),
                     });
                     (workflow.actor, workflow.reason, workflow.action) = stale_cause(reason);
+                    if reason == "SEMANTIC_CHANGE_REQUIRED" {
+                        // IMPACT WO-01: malformed input, missing evidence and changed meaning each
+                        // name their own route.
+                        if let Some(assessment) = &assessment {
+                            let (route, action) = revalidation::semantic_route(assessment);
+                            workflow.next_action = Some(route);
+                            workflow.action = Some(action);
+                        }
+                    }
                     if reason == "REVALIDATION_REQUIRED" {
                         revalidation_step(
                             &mut workflow,

@@ -484,19 +484,15 @@ fn eligible(project: &Project, subject_id: &str) -> Result<()> {
         "the Charter has no recorded approval; approve it before revalidation"
     );
     let assessment = acceptance_assessment(project, subject_id)?;
-    if let Some(reason @ ("SEMANTIC_CHANGE_REQUIRED" | "ARCHITECTURE_CHANGE_REQUIRED")) =
-        assessment.reason
-    {
-        let changed: Vec<_> = assessment
-            .comparisons
-            .iter()
-            .filter(|c| c.changed())
-            .map(|c| c.surface.clone())
-            .collect();
-        anyhow::bail!(
-            "{reason} ({}); revalidation cannot restore a changed approved meaning: revise or confirm the specification, then renew acceptance",
-            changed.join(", ")
-        );
+    match assessment.reason {
+        Some("SEMANTIC_CHANGE_REQUIRED") => {
+            let (route, _) = semantic_route(&assessment);
+            anyhow::bail!("SEMANTIC_CHANGE_REQUIRED; revalidation cannot restore it: {route}");
+        }
+        Some("ARCHITECTURE_CHANGE_REQUIRED") => anyhow::bail!(
+            "ARCHITECTURE_CHANGE_REQUIRED; revalidation cannot restore it: complete architecture impact and use an ordinary Candidate Bundle"
+        ),
+        _ => {}
     }
     Ok(())
 }
@@ -658,7 +654,7 @@ fn derive_acceptance_assessment(project: &Project, subject: &str) -> Result<Acce
         let owned = owned_obligation_comparisons(project, subject, &acceptance);
         let comparisons = owned.unwrap_or_else(|error| {
             vec![hashing::Comparison {
-                surface: "obligations".into(),
+                surface: INVALID_OBLIGATIONS.into(),
                 was: None,
                 now: Some(format!("{error:#}")),
             }]
@@ -728,6 +724,60 @@ fn derive_acceptance_assessment(project: &Project, subject: &str) -> Result<Acce
     } else {
         stale(assessment, "REVALIDATION_REQUIRED")
     }
+}
+
+/// Comparison surface: the Charter or Contract obligations cannot be read (malformed input).
+pub const INVALID_OBLIGATIONS: &str = "obligations:invalid";
+/// Comparison surface: the acceptance-time obligation meanings were never recorded (missing
+/// evidence), so the acceptance cannot be shown unaffected.
+pub const UNRECORDED_MEANINGS: &str = "obligations:unrecorded";
+
+/// The recovery route for a `SEMANTIC_CHANGE_REQUIRED` assessment, distinguishing malformed input,
+/// missing acceptance-time evidence and changed approved meaning, with the action it names.
+pub fn semantic_route(assessment: &AcceptanceAssessment) -> (String, crate::contract::ActionType) {
+    use crate::contract::ActionType as A;
+    let changed: Vec<_> = assessment
+        .comparisons
+        .iter()
+        .filter(|c| c.changed())
+        .collect();
+    if let Some(invalid) = changed.iter().find(|c| c.surface == INVALID_OBLIGATIONS) {
+        return (
+            format!(
+                "correct the malformed input, then let the assessment re-evaluate: {}",
+                invalid
+                    .now
+                    .as_deref()
+                    .unwrap_or("obligations cannot be read")
+            ),
+            A::AuthorArtifact,
+        );
+    }
+    if changed.iter().any(|c| c.surface == UNRECORDED_MEANINGS) {
+        return (
+            "acceptance-time obligation meanings were never recorded, so this acceptance cannot be shown unaffected: renew acceptance with an ordinary Candidate Bundle, its Stage 8 review and F9".into(),
+            A::PrepareCandidate,
+        );
+    }
+    let surfaces: Vec<_> = changed
+        .iter()
+        .map(|c| c.surface.as_str())
+        .filter(|surface| surface.starts_with("obligation"))
+        .collect();
+    if surfaces.is_empty() {
+        // A Specification meaning change keeps its established route unchanged.
+        return (
+            "start ordinary governed work at F1".into(),
+            A::ReviseSpecification,
+        );
+    }
+    (
+        format!(
+            "start ordinary governed work at F1: owned obligation meaning changed ({}); revise or confirm the specification, then renew acceptance",
+            surfaces.join(", ")
+        ),
+        A::ReviseSpecification,
+    )
 }
 
 /// The owned-obligation comparisons of an accepted feature. A feature whose current Contract covers
